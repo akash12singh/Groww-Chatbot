@@ -16,8 +16,8 @@ official Groww pages. Every answer carries one source link. No investment advice
 | P0 | Skeleton, config, health endpoint | ✅ done |
 | P1 | Loading (fetch + extract 5 URLs) | ✅ done |
 | P2 | Chunking | ✅ done |
-| P3 | Embedding + ChromaDB | ⬜ next |
-| P4 | Retrieval + citation | ⬜ |
+| P3 | Embedding + ChromaDB | ✅ done |
+| P4 | Retrieval + citation | ⬜ next |
 | P5 | Generation + guardrails | ⬜ |
 | P6 | Chat UI | ⬜ |
 | P7 | Tests + demo | ⬜ |
@@ -188,11 +188,53 @@ Result: **83 chunks**, `corpus_version = 6d5039b5cc05`.
 > (“No lock-in period.” is 3 tokens), and a 15-token floor would have thrown
 > away the most valuable chunks. Documented in `ingest/chunker.py`.
 
-## Next: P3 — Embedding
+## Phase P3 — Embedding
 
-1. Create `ingest/embedder.py` (`all-MiniLM-L6-v2`, normalised, loaded once).
-2. Create `ingest/store.py` and run `python -m ingest.store`.
-3. Gate: `collection.count() == 83`, metadata shows
-   `embedding_model=all-MiniLM-L6-v2`, `dim=384`.
+| File | Role |
+|------|------|
+| `ingest/embedder.py` | `all-MiniLM-L6-v2`, loaded once per process, L2-normalised |
+| `ingest/store.py` | Persistent Chroma collection `mf_faq`, idempotent rebuild |
+
+Run:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m ingest.store
+```
+
+Result: **83 vectors × 384 dims**, collection metadata:
+
+```json
+{ "embedding_model": "all-MiniLM-L6-v2", "dim": 384,
+  "corpus_version": "6d5039b5cc05", "built_at": "2026-12-02T05:16:29Z" }
+```
+
+### Phase P3 verification gate
+
+- [x] `collection.count() == 83` (matches `chunks.jsonl`, no extras).
+- [x] `metadata.embedding_model == "all-MiniLM-L6-v2"`, `dim == 384`.
+- [x] Sampled metadata contains `source_url`, `page_title`, `scheme`,
+      `attribute`, `fetched_at`.
+- [x] Embedding dimension is 384.
+- [x] Retrieval sanity (scheme-filtered top-1): 6/6 — expense ratio, exit load,
+      lock-in, minimum SIP, benchmark, riskometer.
+
+> **Design note — contextual embeddings.** Raw short chunks embedded poorly:
+> “What is the exit load for HDFC Flexi Cap?” ranked a long FAQ chunk first
+> (2/6 correct). The vector is now built from
+> `page_title + section + text` while the **stored document stays the raw
+> chunk**, so generation still receives clean facts. Measured 6/6 with
+> enrichment vs 2/6 without.
+
+> The first run downloads the model to `~/.cache/huggingface` (~90 MB); Windows
+> symlink warnings from `huggingface_hub` are harmless.
+
+## Next: P4 — Retrieval
+
+1. Create `app/query/retriever.py` (scheme detection, filtered top-k,
+   `score = 1 - distance`) and `app/query/citation.py`.
+2. Run the manual retrieval matrix in `tests/manual_retrieval.py`.
+3. Gate: ≥5/6 correct, and “SBI Bluechip fund details” scores below
+   `MIN_SIMILARITY`.
 
 Do not crawl beyond the five URLs.
