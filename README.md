@@ -15,8 +15,8 @@ official Groww pages. Every answer carries one source link. No investment advice
 |-------|-------|--------|
 | P0 | Skeleton, config, health endpoint | ✅ done |
 | P1 | Loading (fetch + extract 5 URLs) | ✅ done |
-| P2 | Chunking | ⬜ next |
-| P3 | Embedding + ChromaDB | ⬜ |
+| P2 | Chunking | ✅ done |
+| P3 | Embedding + ChromaDB | ⬜ next |
 | P4 | Retrieval + citation | ⬜ |
 | P5 | Generation + guardrails | ⬜ |
 | P6 | Chat UI | ⬜ |
@@ -149,11 +149,50 @@ Options: (a) accept an out-of-corpus refusal for that question, or (b) add one
 Groww statement-help URL to the allowlist, which changes the approved corpus.
 **Decision needed before P5.**
 
-## Next: P2 — Chunking
+## Phase P2 — Chunking
 
-1. Create `ingest/chunker.py` with the attribute regex table.
-2. Run `python -m ingest.chunker`.
-3. Gate: ~40–120 chunks in `data/chunks/chunks.jsonl`, attribute metadata
-   present, all `source_url` values inside the allowlist.
+`ingest/chunker.py` produces attribute-level chunks with stable IDs
+(`<scheme>::<attribute>::<n>`) and the 7 metadata fields the retriever and
+citation resolver depend on.
+
+Run:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m ingest.chunker
+```
+
+Artifacts: `data/chunks/chunks.jsonl`, `data/chunks/version.json`.
+
+Result: **83 chunks**, `corpus_version = 6d5039b5cc05`.
+
+| Attribute | Chunks |
+|-----------|--------|
+| general | 21 |
+| fund_details | 14 |
+| expense_ratio / min_sip / nav / aum | 8 each |
+| exit_load / lock_in / riskometer / benchmark | 4 each |
+| statement | 0 *(corpus gap, see above)* |
+
+### Phase P2 verification gate
+
+- [x] 83 chunks, inside the 40–120 target.
+- [x] All 83 IDs unique.
+- [x] Every `source_url` is one of the five allowlisted URLs.
+- [x] No chunk is missing metadata.
+- [x] Token range 3–309 (median 18) — no single-word or wall-of-text chunks.
+- [x] `data/chunks/version.json` carries a stable `corpus_version`.
+
+> **Deviation:** chunker `MIN_TOKENS` is 3, not the 15 suggested in
+> `implementation.md`. The P1 extractor emits concise fact blocks
+> (“No lock-in period.” is 3 tokens), and a 15-token floor would have thrown
+> away the most valuable chunks. Documented in `ingest/chunker.py`.
+
+## Next: P3 — Embedding
+
+1. Create `ingest/embedder.py` (`all-MiniLM-L6-v2`, normalised, loaded once).
+2. Create `ingest/store.py` and run `python -m ingest.store`.
+3. Gate: `collection.count() == 83`, metadata shows
+   `embedding_model=all-MiniLM-L6-v2`, `dim=384`.
 
 Do not crawl beyond the five URLs.
