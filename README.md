@@ -9,7 +9,7 @@ official Groww pages. Every answer carries one source link. No investment advice
 
 ## Status
 
-**Phase P5 (generation + guardrails) — implemented; live Groq gate pending a real key.**
+**Phase P6 (chat UI) — implemented. Live Groq gate for P5 still needs a real key.**
 
 | Phase | Scope | Status |
 |-------|-------|--------|
@@ -19,8 +19,8 @@ official Groww pages. Every answer carries one source link. No investment advice
 | P3 | Embedding + ChromaDB | ✅ done |
 | P4 | Retrieval + citation | ✅ done |
 | P5 | Generation + guardrails | ✅ implemented · ⏳ live gate needs `GROQ_API_KEY` |
-| P6 | Chat UI | ⬜ next (after the live P5 gate) |
-| P7 | Tests + demo | ⬜ |
+| P6 | Chat UI | ✅ done |
+| P7 | Tests + demo | ⬜ next |
 
 P0 verified on 2026-12-02: `/api/health` → `200`, `pytest` → `1 passed`, and a
 missing `GROQ_API_KEY` fails at startup with a `ValidationError` naming the field.
@@ -43,6 +43,11 @@ mf-faq/
 │  ├─ .env                  # local config (gitignored)
 │  ├─ .env.example
 │  └─ requirements.txt
+├─ frontend/
+│  ├─ app/                  # Next.js App Router page + global styles
+│  ├─ components/           # chat shell, answer card, examples, composer
+│  ├─ lib/                  # shared types + /api/ask client
+│  └─ next.config.ts        # /api proxy to FastAPI
 └─ .gitignore
 ```
 
@@ -68,6 +73,16 @@ copy .env.example .env
 # then edit .env and set a real GROQ_API_KEY
 ```
 
+Install the frontend once:
+
+```powershell
+cd frontend
+npm.cmd install
+```
+
+> Use `npm.cmd` on this machine: PowerShell execution policy blocks the
+> `npm.ps1` shim.
+
 ## Run
 
 ```powershell
@@ -89,6 +104,15 @@ Expected:
 ```
 
 Interactive docs: http://localhost:8000/docs
+
+In a second terminal, run the chat UI:
+
+```powershell
+cd frontend
+npm.cmd run dev
+```
+
+Open http://localhost:3000. Next.js proxies `/api/*` to FastAPI on port 8000.
 
 Run the tests:
 
@@ -358,11 +382,52 @@ has no source text in the five allowlisted pages. It currently refuses as
 failure. Decide before P7: accept the refusal or add one Groww statement-help
 URL to the allowlist.
 
-## Next: P6 — Chat UI
+## Phase P6 — Chat UI
 
-1. Scaffold `frontend` with Next.js + Tailwind.
-2. Build the chat shell, answer card, example chips, and fixed composer.
-3. Gate: welcome + 3 examples, working citation links, fixed composer,
-   Enter-to-send, mobile width, refusal styling.
+Next.js 16 + React 19 + Tailwind 4 app in `frontend/`.
+
+| File | Role |
+|------|------|
+| `lib/types.ts` | Shared `AskResponse` / `Message` types |
+| `lib/apiClient.ts` | `POST /api/ask` client |
+| `components/ChatShell.tsx` | Empty state, example chips, message state |
+| `components/MessageList.tsx` | User bubbles, answer cards, thinking indicator |
+| `components/AnswerCard.tsx` | Answer, one citation link, last-updated line, refusal tag |
+| `components/ExampleChips.tsx` | The three PRD example questions |
+| `components/Composer.tsx` | Bottom-pinned input; Enter sends, Shift+Enter newline |
+| `next.config.ts` | `/api/:path*` → `http://localhost:8000/api/:path*` |
+
+### Phase P6 verification gate
+
+- [x] Empty state: welcome line, 3 PRD examples, and
+      “Facts-only. No investment advice.”
+- [x] Clicking an example submits and renders an answer card with a working
+      Groww citation (`target="_blank"`, `rel="noopener noreferrer"`).
+- [x] Composer stays pinned to the viewport bottom while the answer list
+      scrolls (measured `composer.bottom == innerHeight`).
+- [x] `Enter` sends; `Shift+Enter` inserts a newline without submitting.
+- [x] Refusals render in the same card with the `facts-only` tag and a working
+      citation (verified with the `out_of_corpus` response).
+- [x] 375 px viewport: `document.scrollWidth == 375`, no horizontal scroll, and
+      the composer remains pinned.
+- [x] `npm run lint`, `npx tsc --noEmit`, and `npm run build` pass.
+
+> **Verification note.** The live Groq key is still the placeholder, so the UI
+> was exercised in the in-app browser against a canned `/api/ask` response with
+> the same shape as the backend. The proxy, message flow, citation link,
+> refusal card, keyboard behaviour, and responsive layout were all verified.
+> Re-run the three examples against the real backend once the key is set.
+
+> **Known corpus gap in the UI.** The third PRD example (“How do I download my
+> capital-gains statement?”) currently returns the `out_of_corpus` refusal
+> because no allowlisted page contains statement instructions. The refusal card
+> is the intended behaviour until the corpus decision is made.
+
+## Next: P7 — Tests & QA
+
+1. Expand the PRD §14 matrix into automated backend tests and a demo script.
+2. Run the live 10-row P5 matrix and the P6 browser gate with a real Groq key.
+3. Resolve the statement-download corpus gap.
+4. Update the README with final acceptance evidence.
 
 Do not crawl beyond the five URLs.
