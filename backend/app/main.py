@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.config import get_settings
+from app.routes.ask import router as ask_router
 
 
 @asynccontextmanager
@@ -14,6 +15,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="MF FAQ Assistant", version="0.1.0", lifespan=lifespan)
+app.include_router(ask_router)
 
 
 @app.get("/api/health")

@@ -9,7 +9,7 @@ official Groww pages. Every answer carries one source link. No investment advice
 
 ## Status
 
-**Phase P4 (retrieval) — implemented.**
+**Phase P5 (generation + guardrails) — implemented; live Groq gate pending a real key.**
 
 | Phase | Scope | Status |
 |-------|-------|--------|
@@ -18,8 +18,8 @@ official Groww pages. Every answer carries one source link. No investment advice
 | P2 | Chunking | ✅ done |
 | P3 | Embedding + ChromaDB | ✅ done |
 | P4 | Retrieval + citation | ✅ done |
-| P5 | Generation + guardrails | ⬜ next |
-| P6 | Chat UI | ⬜ |
+| P5 | Generation + guardrails | ✅ implemented · ⏳ live gate needs `GROQ_API_KEY` |
+| P6 | Chat UI | ⬜ next (after the live P5 gate) |
 | P7 | Tests + demo | ⬜ |
 
 P0 verified on 2026-12-02: `/api/health` → `200`, `pytest` → `1 passed`, and a
@@ -34,8 +34,9 @@ mf-faq/
 │  │  ├─ __init__.py
 │  │  ├─ config.py          # pydantic-settings, fail-fast on missing key
 │  │  ├─ main.py            # FastAPI app + /api/health + lifespan check
-│  │  ├─ routes/            # (P5) /api/ask
-│  │  └─ query/             # (P4/P5) retriever, guards, generator
+│  │  ├─ logging_safe.py    # structured, PII-free stage logs
+│  │  ├─ routes/            # /api/ask orchestrator
+│  │  └─ query/             # retriever, PII/intent/validator, generator
 │  ├─ ingest/               # (P1+) registry, loader, extract, chunker, store
 │  ├─ tests/
 │  ├─ data/                 # generated artifacts (gitignored)
@@ -103,10 +104,10 @@ cd backend
 - [x] A missing `GROQ_API_KEY` fails at **startup** with a clear
       `ValidationError` naming the field (see `app/main.py` lifespan), not on
       the first request.
-- [ ] **P0-A: confirm the Groq model ID** — the PRD lists
-      `qwen/qwen3.8-27b` and flags it as unverified. Run the check in
-      `implementation.md` §3.4 once a real key is in place. If the ID is not
-      available, update `GROQ_MODEL` here and in `.env`.
+- [x] **P0-A: model ID confirmed from the official models page** —
+      `qwen/qwen3.8-27b` is listed as a current Groq preview model
+      (`Qwen/Qwen3.8-27B`, checked 2026-12-02). The live `models.list()` check
+      in `implementation.md` §3.4 still needs a real key.
 
 ## Phase P1 — Loading
 
@@ -261,7 +262,7 @@ Inspect a single query (stage observability):
 - [x] `"SBI Bluechip fund details"` fails closed: **no chunks** are returned
       because another AMC is named. This is stronger than the gate's
       “top score below threshold” and is the AD-5 behaviour P5 relies on.
-- [x] `pytest -q` → 21 passed.
+- [x] `pytest -q` → 21 passed at P4 (full suite is now 62).
 - [x] Index model/dimension are checked on every retrieval; a mismatch raises
       instead of silently degrading.
 
@@ -273,15 +274,95 @@ Inspect a single query (stage observability):
 > In-corpus queries are untouched. The guard list covers the major Indian AMCs;
 > add to it as needed if the corpus ever expands.
 
-## Next: P5 — Generation
+## Phase P5 — Generation + guardrails
 
-1. Create `app/query/pii.py`, `intent.py`, `prompts.py`, `generator.py`,
-   `validator.py`, `logging_safe.py`.
-2. Wire `POST /api/ask`; apply `min_similarity` to `chunks[0].score`, generate
-   from context only, validate ≤3 sentences + citation, then resolve the URL
-   from metadata.
-3. Gate: the PRD matrix answers all factual rows (except the statement gap),
-   refuses advice/performance/PII/out-of-corpus, and never emits a URL in the
-   answer text.
+| File | Role |
+|------|------|
+| `app/query/pii.py` | PAN/Aadhaar/email/phone/OTP/account scan + redaction, before logging or retrieval |
+| `app/query/intent.py` | Advice/performance refusal gate; statement questions whitelisted as factual |
+| `app/query/prompts.py` | Facts-only system prompt with the JSON output contract |
+| `app/query/generator.py` | Groq call, retry, JSON parsing, context builder |
+| `app/query/validator.py` | ≤3 sentences, no URL, no performance claim, known `block_id` |
+| `app/logging_safe.py` | One JSON log line per stage; never receives raw question text |
+| `app/routes/ask.py` | `POST /api/ask` orchestrator: PII → intent → retrieve → generate → validate → cite |
+
+Pipeline stages are logged separately:
+
+```json
+{"request_id":"...","stage":"pii","pii_types":[]}
+{"request_id":"...","stage":"intent","intent":"factual","matched":null}
+{"request_id":"...","stage":"retrieve","n":5,"top":0.895}
+{"request_id":"...","stage":"validate","ok":true,"reasons":[]}
+```
+
+Run the API:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
+```
+
+```powershell
+curl -s -X POST http://localhost:8000/api/ask `
+  -H "Content-Type: application/json" `
+  -d '{\"question\":\"What is the exit load for HDFC Flexi Cap?\"}'
+```
+
+Live P5 matrix (requires a real `GROQ_API_KEY` in `.env`):
+
+```powershell
+.\.venv\Scripts\python.exe -m tests.manual_ask
+```
+
+### Phase P5 verification gate
+
+- [x] `pytest -q` → **62 passed**.
+- [x] PII refused before retrieval; a test asserts the PAN never appears in
+      stage logs.
+- [x] Advice and performance refused before retrieval; both cite the AMC page.
+- [x] Unknown AMC (`SBI Bluechip`) refused as `out_of_corpus`.
+- [x] All five factual PRD rows resolve to their expected source URL using the
+      **real retriever** and a stubbed generator.
+- [x] Validator enforces ≤3 sentences, no URL, no performance claim, and a
+      retrieved `block_id`; one repair attempt is tested.
+- [x] `qwen/qwen3.8-27b` confirmed as a live Groq preview model on the official
+      models page.
+- [ ] **Live 10-row matrix** — blocked: `.env` still has the placeholder
+      `GROQ_API_KEY=gsk_replace_me_before_running`. A live smoke request reached
+      Groq and returned a clean `generation_error` (HTTP 200, refused), not a 500.
+- [ ] **Live latency ≤ 5000 ms** — pending the key. The cold smoke run measured
+      5674 ms including model load plus two retries, so it is not a valid
+      warm-latency result.
+
+### Fixes applied to the phase spec
+
+1. **Prompt braces.** `SYSTEM.format(context=...)` would have crashed on the
+   JSON example (`{"answer": ...}`); the example is now written with doubled
+   braces so only `{context}` is substituted.
+2. **Intent order.** The spec checks advice before performance, which classifies
+   “Which fund gave the best returns?” as `advice`; the P5 gate expects
+   `performance`. Performance is checked first, with the statement whitelist
+   still ahead of both.
+3. **PII account pattern.** `\D{0,10}` missed “account number is 123…”; widened
+   to `{0,20}`.
+4. **Generation failures.** A missing key / provider error now returns a
+   `generation_error` refusal instead of a 500.
+5. **Validator breadth.** Plain “returns/performance/profit” are rejected, not
+   just CAGR-style phrasing.
+
+### Known corpus gap — statement download
+
+Still unresolved: the PRD row “How do I download my capital-gains statement?”
+has no source text in the five allowlisted pages. It currently refuses as
+`out_of_corpus`. `tests/manual_ask.py` reports it as a known gap rather than a
+failure. Decide before P7: accept the refusal or add one Groww statement-help
+URL to the allowlist.
+
+## Next: P6 — Chat UI
+
+1. Scaffold `frontend` with Next.js + Tailwind.
+2. Build the chat shell, answer card, example chips, and fixed composer.
+3. Gate: welcome + 3 examples, working citation links, fixed composer,
+   Enter-to-send, mobile width, refusal styling.
 
 Do not crawl beyond the five URLs.
