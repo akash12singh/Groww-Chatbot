@@ -9,13 +9,13 @@ official Groww pages. Every answer carries one source link. No investment advice
 
 ## Status
 
-**Phase P0 (project skeleton) — implemented.**
+**Phase P1 (loading) — implemented.**
 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | P0 | Skeleton, config, health endpoint | ✅ done |
-| P1 | Loading (fetch + extract 5 URLs) | ⬜ next |
-| P2 | Chunking | ⬜ |
+| P1 | Loading (fetch + extract 5 URLs) | ✅ done |
+| P2 | Chunking | ⬜ next |
 | P3 | Embedding + ChromaDB | ⬜ |
 | P4 | Retrieval + citation | ⬜ |
 | P5 | Generation + guardrails | ⬜ |
@@ -108,12 +108,52 @@ cd backend
       `implementation.md` §3.4 once a real key is in place. If the ID is not
       available, update `GROQ_MODEL` here and in `.env`.
 
-## Next: P1 — Loading
+## Phase P1 — Loading
 
-1. Create `backend/ingest/registry.py` with the frozen 5-URL allowlist.
-2. Create `loader.py` (robots check, redirect guard, raw cache) and
-   `extract.py` (main-content extraction).
-3. Run `python -m ingest.loader` then `python -m ingest.extract`.
-4. Gate: every scheme page yields ≥ 8 clean blocks containing real facts.
+Three modules:
+
+| File | Role |
+|------|------|
+| `ingest/registry.py` | Frozen 5-URL allowlist + scheme metadata (asserts exactly 5 unique URLs) |
+| `ingest/loader.py` | Robots check, redirect containment, raw HTML cache, `data/manifest.json` |
+| `ingest/extract.py` | Structured-first extraction (`props.pageProps` JSON + FAQ JSON-LD), DOM fallback |
+
+Run:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m ingest.loader
+.\.venv\Scripts\python.exe -m ingest.extract
+```
+
+Artifacts: `data/raw/*.html` (5), `data/extracted/*.json` (5), `data/manifest.json`.
+
+### Phase P1 verification gate
+
+- [x] Exactly five raw HTML files, one per allowlisted slug.
+- [x] Every scheme page yields ≥ 8 blocks (actual: 19 each).
+- [x] Each has expense ratio, exit load, minimum SIP, lock-in, riskometer,
+      benchmark, NAV and AUM.
+- [x] No nav/footer/app-download junk (`junk=[]` scan on all five pages).
+- [x] ELSS lock-in extracted as **3 years**; non-ELSS as **No lock-in period**.
+- [x] No link was followed outside the allowlist.
+
+### Known corpus gap — statement download
+
+None of the five allowlisted pages contains instructions for downloading a
+capital-gains / account statement (grep for `statement` across all extracted
+text returns nothing). PRD §14 expects an answer to
+“How do I download my capital-gains statement?”.
+
+Options: (a) accept an out-of-corpus refusal for that question, or (b) add one
+Groww statement-help URL to the allowlist, which changes the approved corpus.
+**Decision needed before P5.**
+
+## Next: P2 — Chunking
+
+1. Create `ingest/chunker.py` with the attribute regex table.
+2. Run `python -m ingest.chunker`.
+3. Gate: ~40–120 chunks in `data/chunks/chunks.jsonl`, attribute metadata
+   present, all `source_url` values inside the allowlist.
 
 Do not crawl beyond the five URLs.
