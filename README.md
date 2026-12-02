@@ -9,7 +9,7 @@ official Groww pages. Every answer carries one source link. No investment advice
 
 ## Status
 
-**Phase P1 (loading) — implemented.**
+**Phase P4 (retrieval) — implemented.**
 
 | Phase | Scope | Status |
 |-------|-------|--------|
@@ -17,8 +17,8 @@ official Groww pages. Every answer carries one source link. No investment advice
 | P1 | Loading (fetch + extract 5 URLs) | ✅ done |
 | P2 | Chunking | ✅ done |
 | P3 | Embedding + ChromaDB | ✅ done |
-| P4 | Retrieval + citation | ⬜ next |
-| P5 | Generation + guardrails | ⬜ |
+| P4 | Retrieval + citation | ✅ done |
+| P5 | Generation + guardrails | ⬜ next |
 | P6 | Chat UI | ⬜ |
 | P7 | Tests + demo | ⬜ |
 
@@ -229,12 +229,59 @@ Result: **83 vectors × 384 dims**, collection metadata:
 > The first run downloads the model to `~/.cache/huggingface` (~90 MB); Windows
 > symlink warnings from `huggingface_hub` are harmless.
 
-## Next: P4 — Retrieval
+## Phase P4 — Retrieval
 
-1. Create `app/query/retriever.py` (scheme detection, filtered top-k,
-   `score = 1 - distance`) and `app/query/citation.py`.
-2. Run the manual retrieval matrix in `tests/manual_retrieval.py`.
-3. Gate: ≥5/6 correct, and “SBI Bluechip fund details” scores below
-   `MIN_SIMILARITY`.
+| File | Role |
+|------|------|
+| `app/query/retriever.py` | Scheme detection, filtered top-k, `score = 1 - distance`, index-consistency checks |
+| `app/query/citation.py` | `block_id` → `{label, url}` from metadata only (AD-3) |
+| `tests/manual_retrieval.py` | P4 verification matrix against the real index |
+| `tests/test_retrieval.py` | Fast unit tests (scheme/AMC detection, citation) |
+
+Run the matrix:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m tests.manual_retrieval
+```
+
+Inspect a single query (stage observability):
+
+```powershell
+.\.venv\Scripts\python.exe -m app.query.retriever "exit load for HDFC Flexi Cap"
+```
+
+### Phase P4 verification gate
+
+- [x] 5/6 matrix cases `PASS` (gate: ≥5). The sixth is the known
+      statement-download corpus gap.
+- [x] Every in-corpus top score is ≥ `MIN_SIMILARITY` (0.45): 0.895, 0.705,
+      0.465, 0.780, 0.686.
+- [x] A question naming a scheme returns that scheme (`top.scheme` matches).
+- [x] `"SBI Bluechip fund details"` fails closed: **no chunks** are returned
+      because another AMC is named. This is stronger than the gate's
+      “top score below threshold” and is the AD-5 behaviour P5 relies on.
+- [x] `pytest -q` → 21 passed.
+- [x] Index model/dimension are checked on every retrieval; a mismatch raises
+      instead of silently degrading.
+
+> **Deviation — explicit unknown-AMC guard.** Cosine similarity alone did not
+> reject unknown schemes reliably: both “SBI Bluechip fund details” (0.458)
+> and “SBI Bluechip expense ratio” (0.503) ranked HDFC chunks above 0.45.
+> Rather than lower/raise the threshold (forbidden by the phase spec), the
+> retriever detects another fund house (`EXTERNAL_AMCS`) and returns `[]`.
+> In-corpus queries are untouched. The guard list covers the major Indian AMCs;
+> add to it as needed if the corpus ever expands.
+
+## Next: P5 — Generation
+
+1. Create `app/query/pii.py`, `intent.py`, `prompts.py`, `generator.py`,
+   `validator.py`, `logging_safe.py`.
+2. Wire `POST /api/ask`; apply `min_similarity` to `chunks[0].score`, generate
+   from context only, validate ≤3 sentences + citation, then resolve the URL
+   from metadata.
+3. Gate: the PRD matrix answers all factual rows (except the statement gap),
+   refuses advice/performance/PII/out-of-corpus, and never emits a URL in the
+   answer text.
 
 Do not crawl beyond the five URLs.
