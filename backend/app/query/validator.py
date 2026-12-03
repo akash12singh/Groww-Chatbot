@@ -11,8 +11,16 @@ from app.query.retriever import RetrievedChunk
 
 URL_RE = re.compile(r"https?://|www\.|\.com\b|\.in\b", re.I)
 PERF_RE = re.compile(
-    r"\b(cagr|xirr|outperform(ed|s)?|beat the market|annualised return|"
-    r"returns?|performance|profits?|gave \d+%|returned \d+%|upto \d+% returns)\b",
+    # Explicit performance language. A bare "return(s)" is allowed only when it
+    # is part of a benchmark name such as "NIFTY 500 Total Return Index"; "TRI"
+    # never matches. Actual claims like "gave 18%", "returned 12%", or "12%
+    # returns" are still rejected.
+    r"\b(?:cagr|xirr|outperform(?:ed|s)?|beat the market|annualised return|"
+    r"performance|profits?)\b"
+    r"|\breturns?\b(?!\s+(?:index|tier))"
+    r"|\b(?:gave|earned|generated|delivered|returned|produced)\s+"
+    r"(?:me\s+)?(?:about\s+)?\d+(?:\.\d+)?\s*%"
+    r"|\b\d+(?:\.\d+)?\s*%\s*returns?\b",
     re.I,
 )
 SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])")

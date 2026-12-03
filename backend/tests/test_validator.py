@@ -44,6 +44,21 @@ def test_performance_claim_is_rejected() -> None:
     assert "performance_claim" in result.reasons
 
 
+def test_return_claim_is_rejected() -> None:
+    result = validate("The fund returned 12% last year.", CHUNK.id, [CHUNK], 3)
+    assert "performance_claim" in result.reasons
+
+
+def test_percent_returns_phrase_is_rejected() -> None:
+    result = validate("It gave up to 18% returns.", CHUNK.id, [CHUNK], 3)
+    assert "performance_claim" in result.reasons
+
+
+def test_total_return_index_benchmark_is_allowed() -> None:
+    answer = "The benchmark is NIFTY 500 Total Return Index (NIFTY 500 TRI)."
+    assert validate(answer, CHUNK.id, [CHUNK], 3).ok
+
+
 def test_expense_ratio_is_allowed() -> None:
     assert validate("The expense ratio is 0.72%.", CHUNK.id, [CHUNK], 3).ok
 
