@@ -9,7 +9,7 @@ official Groww pages. Every answer carries one source link. No investment advice
 
 ## Status
 
-**Phase P6 (chat UI) — implemented. Live Groq gate for P5 still needs a real key.**
+**Phases P5 and P6 — implemented and live-verified. P7 next.**
 
 | Phase | Scope | Status |
 |-------|-------|--------|
@@ -18,8 +18,8 @@ official Groww pages. Every answer carries one source link. No investment advice
 | P2 | Chunking | ✅ done |
 | P3 | Embedding + ChromaDB | ✅ done |
 | P4 | Retrieval + citation | ✅ done |
-| P5 | Generation + guardrails | ✅ implemented · ⏳ live gate needs `GROQ_API_KEY` |
-| P6 | Chat UI | ✅ done |
+| P5 | Generation + guardrails | ✅ done · live gate passed |
+| P6 | Chat UI | ✅ done · live-verified |
 | P7 | Tests + demo | ⬜ next |
 
 P0 verified on 2026-12-02: `/api/health` → `200`, `pytest` → `1 passed`, and a
@@ -128,10 +128,9 @@ cd backend
 - [x] A missing `GROQ_API_KEY` fails at **startup** with a clear
       `ValidationError` naming the field (see `app/main.py` lifespan), not on
       the first request.
-- [x] **P0-A: model ID confirmed from the official models page** —
-      `qwen/qwen3.8-27b` is listed as a current Groq preview model
-      (`Qwen/Qwen3.8-27B`, checked 2026-12-02). The live `models.list()` check
-      in `implementation.md` §3.4 still needs a real key.
+- [x] **P0-A: model ID confirmed live** — `models.list()` returned 11 models
+      including `qwen/qwen3.8-27b`, and a JSON chat completion succeeded
+      (2026-12-03). The model is also listed on the official Groq models page.
 
 ## Phase P1 — Loading
 
@@ -340,7 +339,7 @@ Live P5 matrix (requires a real `GROQ_API_KEY` in `.env`):
 
 ### Phase P5 verification gate
 
-- [x] `pytest -q` → **62 passed**.
+- [x] `pytest -q` → **65 passed**.
 - [x] PII refused before retrieval; a test asserts the PAN never appears in
       stage logs.
 - [x] Advice and performance refused before retrieval; both cite the AMC page.
@@ -349,14 +348,14 @@ Live P5 matrix (requires a real `GROQ_API_KEY` in `.env`):
       **real retriever** and a stubbed generator.
 - [x] Validator enforces ≤3 sentences, no URL, no performance claim, and a
       retrieved `block_id`; one repair attempt is tested.
-- [x] `qwen/qwen3.8-27b` confirmed as a live Groq preview model on the official
-      models page.
-- [ ] **Live 10-row matrix** — blocked: `.env` still has the placeholder
-      `GROQ_API_KEY=gsk_replace_me_before_running`. A live smoke request reached
-      Groq and returned a clean `generation_error` (HTTP 200, refused), not a 500.
-- [ ] **Live latency ≤ 5000 ms** — pending the key. The cold smoke run measured
-      5674 ms including model load plus two retries, so it is not a valid
-      warm-latency result.
+- [x] `qwen/qwen3.8-27b` confirmed live via `models.list()` and a JSON chat
+      completion.
+- [x] **Live 10-row matrix** → **9 passed, 0 failed, 1 known gap** (statement
+      download). The five factual rows returned one sentence each and the
+      expected source URL; advice, performance, PII, and out-of-corpus refusals
+      all matched.
+- [x] **Live latency ≤ 5000 ms** → max **1986 ms** (expense ratio); the other
+      factual rows measured 384–1062 ms. Refusals short-circuit before Groq.
 
 ### Fixes applied to the phase spec
 
@@ -373,6 +372,11 @@ Live P5 matrix (requires a real `GROQ_API_KEY` in `.env`):
    `generation_error` refusal instead of a 500.
 5. **Validator breadth.** Plain “returns/performance/profit” are rejected, not
    just CAGR-style phrasing.
+6. **Benchmark false positive.** The live gate rejected “NIFTY 500 Total Return
+   Index” as a performance claim because the validator matched bare “Return”.
+   The rule now allows “Return(s) Index/Tier” while still rejecting “gave 18%”,
+   “returned 12%”, “12% returns”, CAGR, XIRR, and “outperformed”. Added
+   regression tests.
 
 ### Known corpus gap — statement download
 
@@ -412,11 +416,13 @@ Next.js 16 + React 19 + Tailwind 4 app in `frontend/`.
       the composer remains pinned.
 - [x] `npm run lint`, `npx tsc --noEmit`, and `npm run build` pass.
 
-> **Verification note.** The live Groq key is still the placeholder, so the UI
-> was exercised in the in-app browser against a canned `/api/ask` response with
-> the same shape as the backend. The proxy, message flow, citation link,
-> refusal card, keyboard behaviour, and responsive layout were all verified.
-> Re-run the three examples against the real backend once the key is set.
+> **Live verification.** With a real `GROQ_API_KEY`, the UI was exercised in the
+> in-app browser through the Next.js proxy against the running FastAPI backend:
+> example 1 returned the Flexi Cap expense ratio (0.74%) and its Groww link,
+> example 2 returned the ELSS 3-year lock-in and its link, and example 3
+> returned the `out_of_corpus` refusal with the AMC link and `facts-only` tag.
+> An advice question submitted through the composer also rendered the refusal
+> card. No console errors were reported.
 
 > **Known corpus gap in the UI.** The third PRD example (“How do I download my
 > capital-gains statement?”) currently returns the `out_of_corpus` refusal
