@@ -6,10 +6,11 @@ official Groww pages. Every answer carries one source link. No investment advice
 - Product requirements: [`../prd.md`](../prd.md)
 - Design: [`../architecture.md`](../architecture.md)
 - Build plan: [`../implementation.md`](../implementation.md)
+- Demo script: [`DEMO.md`](DEMO.md)
 
 ## Status
 
-**Phases P5 and P6 — implemented and live-verified. P7 next.**
+**All phases implemented. One PRD row remains a documented corpus gap.**
 
 | Phase | Scope | Status |
 |-------|-------|--------|
@@ -20,10 +21,39 @@ official Groww pages. Every answer carries one source link. No investment advice
 | P4 | Retrieval + citation | ✅ done |
 | P5 | Generation + guardrails | ✅ done · live gate passed |
 | P6 | Chat UI | ✅ done · live-verified |
-| P7 | Tests + demo | ⬜ next |
+| P7 | Tests + demo | ✅ done · 9/10 PRD rows + known gap |
 
 P0 verified on 2026-12-02: `/api/health` → `200`, `pytest` → `1 passed`, and a
 missing `GROQ_API_KEY` fails at startup with a `ValidationError` naming the field.
+
+## Architecture summary
+
+Five stages, each separately runnable and observable:
+
+```
+five allowlisted Groww URLs
+  │
+  ├─ Loading      ingest/loader.py + ingest/extract.py
+  │               robots/redirect guards → data/raw, data/extracted
+  ├─ Chunking     ingest/chunker.py
+  │               attribute-aware chunks → data/chunks/chunks.jsonl (83)
+  ├─ Embedding    ingest/embedder.py + ingest/store.py
+  │               all-MiniLM-L6-v2 → Chroma collection mf_faq (83 × 384)
+  ├─ Retrieval    app/query/retriever.py
+  │               scheme detection + top-k + score = 1 - distance
+  └─ Generation   app/query/generator.py
+                  Groq qwen/qwen3.8-27b, context-only, JSON output
+                        │
+                        ▼
+   Guardrails: PII → intent → validator → deterministic citation
+                        │
+                        ▼
+   API: app/routes/ask.py  →  UI: frontend ChatShell
+```
+
+`/api/debug/retrieve?q=…` exposes the raw retrieval stage for the demo without
+calling the LLM. Citations are resolved from chunk metadata only; the model
+never sees or emits a URL.
 
 ## Layout
 
@@ -35,7 +65,7 @@ mf-faq/
 │  │  ├─ config.py          # pydantic-settings, fail-fast on missing key
 │  │  ├─ main.py            # FastAPI app + /api/health + lifespan check
 │  │  ├─ logging_safe.py    # structured, PII-free stage logs
-│  │  ├─ routes/            # /api/ask orchestrator
+│  │  ├─ routes/            # /api/ask + /api/debug/retrieve
 │  │  └─ query/             # retriever, PII/intent/validator, generator
 │  ├─ ingest/               # (P1+) registry, loader, extract, chunker, store
 │  ├─ tests/
@@ -48,6 +78,7 @@ mf-faq/
 │  ├─ components/           # chat shell, answer card, examples, composer
 │  ├─ lib/                  # shared types + /api/ask client
 │  └─ next.config.ts        # /api proxy to FastAPI
+├─ DEMO.md                  # 3–5 minute demo script + PRD matrix
 └─ .gitignore
 ```
 
@@ -380,11 +411,11 @@ Live P5 matrix (requires a real `GROQ_API_KEY` in `.env`):
 
 ### Known corpus gap — statement download
 
-Still unresolved: the PRD row “How do I download my capital-gains statement?”
-has no source text in the five allowlisted pages. It currently refuses as
-`out_of_corpus`. `tests/manual_ask.py` reports it as a known gap rather than a
-failure. Decide before P7: accept the refusal or add one Groww statement-help
-URL to the allowlist.
+Still unresolved after P7: the PRD row “How do I download my capital-gains
+statement?” has no source text in the five allowlisted pages. It currently
+refuses as `out_of_corpus`. `tests/manual_ask.py` reports it as a known gap
+rather than a failure. The remaining decision is to accept the refusal or add
+one Groww statement-help URL to the allowlist.
 
 ## Phase P6 — Chat UI
 
@@ -429,11 +460,57 @@ Next.js 16 + React 19 + Tailwind 4 app in `frontend/`.
 > because no allowlisted page contains statement instructions. The refusal card
 > is the intended behaviour until the corpus decision is made.
 
-## Next: P7 — Tests & QA
+## Phase P7 — Tests & QA
 
-1. Expand the PRD §14 matrix into automated backend tests and a demo script.
-2. Run the live 10-row P5 matrix and the P6 browser gate with a real Groq key.
-3. Resolve the statement-download corpus gap.
-4. Update the README with final acceptance evidence.
+| File | Role |
+|------|------|
+| `backend/tests/test_pii.py` | PAN/Aadhaar/email/phone/OTP/account detection and redaction |
+| `backend/tests/test_intent.py` | Advice, performance, and statement-as-factual classification |
+| `backend/tests/test_validator.py` | Sentence cap, URL ban, performance claims, benchmark names |
+| `backend/tests/test_retrieval.py` | Scheme detection, scores, external-AMC fail-closed |
+| `backend/tests/test_ask_pipeline.py` | Full `/api/ask` flow with stubbed generation |
+| `backend/tests/test_debug_route.py` | `/api/debug/retrieve` output, PII refusal, safe logs, 503 |
+| `backend/app/routes/debug.py` | Raw P4 retrieval trace for the demo, no LLM call |
+| `DEMO.md` | 3–5 minute demo script and PRD §14 matrix |
+
+Run the suite:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Inspect retrieval without generation:
+
+```powershell
+curl.exe "http://localhost:8000/api/debug/retrieve?q=exit%20load%20HDFC%20Flexi%20Cap"
+```
+
+Expected: `scheme: "hdfc-flexi-cap"`, top chunk
+`hdfc-flexi-cap::exit_load::0`, a score at or above `min_similarity`, and the
+Groww Flexi Cap URL. The query is not written to the logs, and PII is rejected
+with `400` before retrieval.
+
+### Phase P7 verification gate
+
+- [x] `pytest -q` → **71 passed**, covering PII, intent, validation, retrieval,
+      the full `/api/ask` pipeline, and the debug route.
+- [x] PRD §14 rows 1–5 and 7–10 are covered by automated tests and passed in the
+      live 10-row matrix.
+- [ ] PRD §14 row 6 (statement download) — **known corpus gap**: no allowlisted
+      page contains statement instructions, so it returns the documented
+      `out_of_corpus` refusal.
+- [x] Demo script `DEMO.md` runs end-to-end in under 5 minutes, including the
+      empty state, a factual answer, advice/PII/out-of-corpus refusals, and the
+      retrieval trace.
+- [x] README covers setup, architecture summary, phase gates, and the demo.
+- [x] No raw question or PII appears in stage logs; tests assert the PAN is
+      absent from both the response and captured log calls.
+- [x] `npm.cmd run lint`, `npx tsc --noEmit`, and `npm.cmd run build` pass.
+
+> **Final acceptance.** The implementation is complete for the five-page corpus.
+> The only unmet PRD row is statement download. Closing it requires a product
+> decision: accept the refusal or add one Groww statement-help URL to the
+> allowlist. No other page has been crawled.
 
 Do not crawl beyond the five URLs.
