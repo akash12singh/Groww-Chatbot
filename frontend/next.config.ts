@@ -1,5 +1,11 @@
 import type { NextConfig } from "next";
 
+// Render backend origin. Set BACKEND_URL in Vercel before building; the
+// localhost fallback keeps `npm run dev` working without extra setup.
+const backendUrl = (
+  process.env.BACKEND_URL ?? "http://localhost:8000"
+).replace(/\/+$/, "");
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -17,7 +23,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/api/:path*",
-        destination: "http://localhost:8000/api/:path*",
+        destination: `${backendUrl}/api/:path*`,
       },
     ];
   },

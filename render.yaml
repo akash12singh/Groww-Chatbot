@@ -1,0 +1,35 @@
+# Render Blueprint: FastAPI backend (native Python runtime, no Docker).
+#
+# Deploy with: Render Dashboard -> New -> Blueprint -> select this repository.
+# The frontend is deployed separately on Vercel.
+services:
+  - type: web
+    name: mf-faq-api
+    runtime: python
+    # torch + sentence-transformers + Chroma do not fit in 512 MB.
+    plan: 1c-2g
+    region: singapore
+    rootDir: backend
+    buildCommand: bash build.sh
+    startCommand: bash start.sh
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: GROQ_API_KEY
+        sync: false # enter the real key in the Render dashboard; never commit it
+      - key: GROQ_MODEL
+        value: qwen/qwen3.8-27b
+      - key: EMBEDDING_MODEL
+        value: all-MiniLM-L6-v2
+      - key: CHROMA_DIR
+        value: ./data/chroma
+      - key: TOP_K
+        value: "5"
+      - key: MIN_SIMILARITY
+        value: "0.45"
+      - key: MAX_SENTENCES
+        value: "3"
+      - key: REQUEST_TIMEOUT_S
+        value: "25"

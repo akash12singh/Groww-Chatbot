@@ -20,6 +20,13 @@ backend/data/manifest.json
 !backend/data/raw/.gitkeep
 !backend/data/extracted/.gitkeep
 !backend/data/chunks/.gitkeep
+# Chunk artifact is committed: the deploy build turns it into Chroma without
+# crawling the web. Chroma itself stays out of Git and is rebuilt per deploy.
+!backend/data/chunks/chunks.jsonl
+!backend/data/chunks/version.json
+
+# --- Deployment build cache ---
+backend/.hf-cache/
 
 # --- Node / Next.js ---
 node_modules/

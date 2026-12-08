@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Render native Python build step (no Docker).
+#
+# The deployed filesystem is the build filesystem, so everything created here
+# is available at runtime: the Python environment, the embedding model cache,
+# and the Chroma index.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+# The embedding model and Chroma index live inside the service's rootDir so
+# they travel with the build snapshot. Do not rely on ~/.cache.
+export HF_HOME="$PWD/.hf-cache"
+export SENTENCE_TRANSFORMERS_HOME="$PWD/.hf-cache"
+export HUGGINGFACE_HUB_CACHE="$PWD/.hf-cache/hub"
+export TOKENIZERS_PARALLELISM=false
+export PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# `ingest.store` imports Settings, which requires a key to exist. No Groq call
+# is made while building the index, so a placeholder is enough here.
+export GROQ_API_KEY="${GROQ_API_KEY:-build-only}"
+
+echo "[build] python: $(python --version)"
+echo "[build] installing CPU-only torch (the default wheel pulls CUDA libraries)"
+python -m pip install --upgrade pip
+python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.15.0"
+
+echo "[build] installing requirements"
+python -m pip install -r requirements.txt
+
+echo "[build] downloading embedding model into .hf-cache"
+python -c "from ingest.embedder import get_model; get_model()"
+
+echo "[build] building Chroma index from the committed chunk artifact"
+python -m ingest.store
+
+echo "[build] done"
