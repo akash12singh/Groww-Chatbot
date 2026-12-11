@@ -33,11 +33,17 @@ python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2
 echo "[build] installing requirements"
 python -m pip install -r requirements.txt
 
-echo "[build] downloading embedding model into .hf-cache"
-if ! python -c "from ingest.embedder import get_model; get_model()"; then
-  echo "[build] huggingface.co unreachable; retrying once"
+# The model is vendored so the build never depends on huggingface.co, which
+# Render's build network blocks. Only fall back to a download if it is absent.
+LOCAL_MODEL="$PWD/models/all-MiniLM-L6-v2"
+if [ -f "$LOCAL_MODEL/config.json" ]; then
+  echo "[build] using vendored embedding model: $LOCAL_MODEL"
+  export EMBEDDING_MODEL="$LOCAL_MODEL"
+  export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+else
+  echo "[build] vendored model missing; downloading into .hf-cache"
   if ! python -c "from ingest.embedder import get_model; get_model()"; then
-    echo "[build] retrying via Hugging Face mirror"
+    echo "[build] huggingface.co unreachable; retrying via mirror"
     export HF_ENDPOINT=https://hf-mirror.com
     python -c "from ingest.embedder import get_model; get_model()"
   fi
