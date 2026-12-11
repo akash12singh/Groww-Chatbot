@@ -8,6 +8,21 @@ official Groww pages. Every answer carries one source link. No investment advice
 - Build plan: [`../implementation.md`](../implementation.md)
 - Demo script: [`DEMO.md`](DEMO.md)
 
+## Live demo
+
+- **App:** https://groww-chatbot-two.vercel.app
+- **API:** https://groww-chatbot-qydr.onrender.com
+- **Health:** https://groww-chatbot-qydr.onrender.com/api/health
+
+The frontend runs on Vercel and proxies `/api/*` to the Render service through
+the `BACKEND_URL` rewrite in `frontend/next.config.ts`. The backend runs FastAPI
+on Render's native Python runtime; the embedding model is vendored under
+`backend/models/all-MiniLM-L6-v2`, so the build never downloads from Hugging
+Face.
+
+> The Render instance sleeps when idle. The first request after a pause can take
+> 30–60 seconds, so open the app once before demoing.
+
 ## Status
 
 **All phases implemented. One PRD row remains a documented corpus gap.**

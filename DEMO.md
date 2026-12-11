@@ -3,6 +3,14 @@
 Target: **3–5 minutes**. Every answer is facts-only and carries one Groww
 citation. The demo uses the five allowlisted pages only.
 
+## Hosted demo (no setup)
+
+- **App:** https://groww-chatbot-two.vercel.app
+- **API health:** https://groww-chatbot-qydr.onrender.com/api/health
+
+The Render backend sleeps when idle; the first request can take 30–60 seconds.
+Open the app once a few minutes before presenting.
+
 ## Before you start
 
 - Python 3.12 virtualenv at `backend/.venv` with `requirements.txt` installed.
