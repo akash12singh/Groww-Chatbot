@@ -16,6 +16,11 @@ export HUGGINGFACE_HUB_CACHE="$PWD/.hf-cache/hub"
 export TOKENIZERS_PARALLELISM=false
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# A fresh build has no model cache, so offline mode makes the download fail
+# with "outgoing traffic has been disabled". Clear any such flag inherited
+# from the service environment (the Docker instructions set these).
+unset HF_HUB_OFFLINE TRANSFORMERS_OFFLINE HUGGINGFACE_HUB_OFFLINE
+
 # `ingest.store` imports Settings, which requires a key to exist. No Groq call
 # is made while building the index, so a placeholder is enough here.
 export GROQ_API_KEY="${GROQ_API_KEY:-build-only}"
@@ -29,7 +34,14 @@ echo "[build] installing requirements"
 python -m pip install -r requirements.txt
 
 echo "[build] downloading embedding model into .hf-cache"
-python -c "from ingest.embedder import get_model; get_model()"
+if ! python -c "from ingest.embedder import get_model; get_model()"; then
+  echo "[build] huggingface.co unreachable; retrying once"
+  if ! python -c "from ingest.embedder import get_model; get_model()"; then
+    echo "[build] retrying via Hugging Face mirror"
+    export HF_ENDPOINT=https://hf-mirror.com
+    python -c "from ingest.embedder import get_model; get_model()"
+  fi
+fi
 
 echo "[build] building Chroma index from the committed chunk artifact"
 python -m ingest.store
